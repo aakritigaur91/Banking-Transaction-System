@@ -3,16 +3,19 @@ package com.banking;
 
 import com.banking.dao.TransactionDAO;
 import com.banking.dao.FailedTransactionDAO;
+import com.banking.database.DBConnection;
 import com.banking.model.Transaction;
 import com.banking.model.FailedTransaction;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 public class FailedTransactionDAOTest {
 
     public static void main(String[] args) {
 
-        String transactionId = "TEST-20261127-002";
+        String transactionId = "TEST-20261127-003";
 
         // First, save the rejected transaction
         Transaction transaction = new Transaction();
@@ -26,8 +29,17 @@ public class FailedTransactionDAOTest {
 
         TransactionDAO transactionDAO = new TransactionDAO();
 
-        boolean transactionSaved =
-                transactionDAO.saveTransaction(transaction);
+        boolean transactionSaved = false;
+
+        try (Connection connection = DBConnection.getConnection()) {
+
+            transactionSaved = transactionDAO.saveTransaction(
+                    connection, transaction
+            );
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
 
         if (!transactionSaved) {
             System.out.println("Could not save transaction.");
@@ -48,9 +60,13 @@ public class FailedTransactionDAOTest {
         boolean result = failedDAO.saveFailedTransaction(failedTransaction);
 
         if (result) {
-            System.out.println("Failed transaction record saved successfully!");
+            System.out.println(
+                    "Failed transaction record saved successfully!"
+            );
         } else {
-            System.out.println("Failed transaction record could not be saved.");
+            System.out.println(
+                    "Failed transaction record could not be saved."
+            );
         }
     }
 }

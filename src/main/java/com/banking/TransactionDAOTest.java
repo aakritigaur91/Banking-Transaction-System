@@ -2,9 +2,12 @@
 package com.banking;
 
 import com.banking.dao.TransactionDAO;
+import com.banking.database.DBConnection;
 import com.banking.model.Transaction;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 
 public class TransactionDAOTest {
 
@@ -21,7 +24,17 @@ public class TransactionDAOTest {
 
         TransactionDAO transactionDAO = new TransactionDAO();
 
-        boolean result = transactionDAO.saveTransaction(transaction);
+        boolean result = false;
+
+        try (Connection connection = DBConnection.getConnection()) {
+
+            result = transactionDAO.saveTransaction(
+                    connection, transaction
+            );
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
 
         if (result) {
             System.out.println("Transaction saved successfully!");
