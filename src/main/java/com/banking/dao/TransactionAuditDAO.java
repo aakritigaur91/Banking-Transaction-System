@@ -11,14 +11,14 @@ import java.sql.Timestamp;
 
 public class TransactionAuditDAO {
 
-    public boolean saveAudit(TransactionAudit audit) {
+    public boolean saveAudit(Connection connection, TransactionAudit audit)
+            throws SQLException {
 
         String sql = "INSERT INTO TRANSACTION_AUDIT " +
                 "(transaction_id, event, timestamp, thread_name, duration) " +
                 "VALUES (?, ?, ?, ?, ?)";
 
-        try (Connection connection = DBConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, audit.getTransactionId());
             statement.setString(2, audit.getEvent());
@@ -32,11 +32,18 @@ public class TransactionAuditDAO {
             }
 
             return statement.executeUpdate() > 0;
+        }
+    }
+
+    public boolean saveAudit(TransactionAudit audit) {
+
+        try (Connection connection = DBConnection.getConnection()) {
+
+            return saveAudit(connection, audit);
 
         } catch (SQLException e) {
             e.printStackTrace();
+            return false;
         }
-
-        return false;
     }
 }

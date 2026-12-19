@@ -10,16 +10,17 @@ public class TransferTest {
         TransactionService transactionService =
                 new TransactionService();
 
-        boolean result = transactionService.transfer(
-                1,
-                2,
-                new BigDecimal("2000.00")
+        String transactionId = "TEST-TRANSFER-001";
+
+        boolean firstResult = transactionService.transfer(
+                transactionId, 1, 2, new BigDecimal("1000.00")
         );
 
-        if (result) {
-            System.out.println("Transfer test passed!");
-        } else {
-            System.out.println("Transfer test failed!");
-        }
+        boolean secondResult = transactionService.transfer(
+                transactionId, 1, 2, new BigDecimal("1000.00")
+        );
+
+        System.out.println("First request: " + firstResult);
+        System.out.println("Second request: " + secondResult);
     }
 }

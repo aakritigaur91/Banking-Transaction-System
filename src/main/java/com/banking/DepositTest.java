@@ -1,4 +1,3 @@
-
 package com.banking;
 
 import com.banking.service.TransactionService;
@@ -8,17 +7,15 @@ public class DepositTest {
 
     public static void main(String[] args) {
 
-        TransactionService transactionService = new TransactionService();
+        TransactionService transactionService =
+                new TransactionService();
 
         boolean result = transactionService.deposit(
+                "TEST-AUDIT-001",
                 1,
                 new BigDecimal("500.00")
         );
 
-        if (result) {
-            System.out.println("Deposit test passed!");
-        } else {
-            System.out.println("Deposit test failed!");
-        }
+        System.out.println("Deposit result: " + result);
     }
 }

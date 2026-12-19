@@ -1,4 +1,3 @@
-
 package com.banking;
 
 import com.banking.service.TransactionService;
@@ -8,17 +7,20 @@ public class WithdrawalTest {
 
     public static void main(String[] args) {
 
-        TransactionService transactionService = new TransactionService();
+        TransactionService transactionService =
+                new TransactionService();
 
-        boolean result = transactionService.withdraw(
-                1,
-                new BigDecimal("999999.00")
+        String transactionId = "TEST-WITHDRAWAL-001";
+
+        boolean firstResult = transactionService.withdraw(
+                transactionId, 1, new BigDecimal("500.00")
         );
 
-        if (result) {
-            System.out.println("Withdrawal test passed!");
-        } else {
-            System.out.println("Withdrawal test failed!");
-        }
+        boolean secondResult = transactionService.withdraw(
+                transactionId, 1, new BigDecimal("500.00")
+        );
+
+        System.out.println("First request: " + firstResult);
+        System.out.println("Second request: " + secondResult);
     }
 }
