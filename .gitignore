@@ -43,3 +43,6 @@ build/
 .idea/
 .env
 *.local.properties
+
+# Generated log files
+logs/

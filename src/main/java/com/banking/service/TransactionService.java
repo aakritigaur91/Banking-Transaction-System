@@ -22,10 +22,16 @@ import com.banking.dao.RejectedRequestDAO;
 import com.banking.dao.FailedTransactionDAO;
 import com.banking.model.FailedTransaction;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class TransactionService {
 
     private static final BigDecimal MAX_BALANCE =
             new BigDecimal("9999999999999.99");
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(TransactionService.class);
 
     private final AccountDAO accountDAO = new AccountDAO();
     private final TransactionDAO transactionDAO = new TransactionDAO();
@@ -35,6 +41,44 @@ public class TransactionService {
             new RejectedRequestDAO();
     private final FailedTransactionDAO failedTransactionDAO =
             new FailedTransactionDAO();
+
+    private void logTransaction(
+            String transactionId,
+            Long sourceAccountId,
+            Long destinationAccountId,
+            String operation,
+            String result,
+            String errorCategory,
+            long startTime) {
+
+        transactionId = transactionId == null
+                ? "NULL"
+                : transactionId.matches("[a-zA-Z0-9_-]{1,36}")
+                ? transactionId
+                : "[REDACTED]";
+
+        long durationMs = TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - startTime);
+
+        String message = "transactionId={} sourceAccountId={} " +
+                "destinationAccountId={} operation={} result={} " +
+                "durationMs={} errorCategory={}";
+
+        if ("SUCCESS".equals(result) ||
+                "DUPLICATE".equals(result)) {
+            logger.info(message, transactionId, sourceAccountId,
+                    destinationAccountId, operation, result,
+                    durationMs, errorCategory);
+        } else if ("REJECTED".equals(result)) {
+            logger.warn(message, transactionId, sourceAccountId,
+                    destinationAccountId, operation, result,
+                    durationMs, errorCategory);
+        } else {
+            logger.error(message, transactionId, sourceAccountId,
+                    destinationAccountId, operation, result,
+                    durationMs, errorCategory);
+        }
+    }
 
     private static class CommitOutcomeUnknownException
             extends SQLException {
@@ -90,7 +134,8 @@ public class TransactionService {
             String transactionType,
             BigDecimal amount,
             String errorCategory,
-            String reason) {
+            String reason,
+            long startTime) {
 
         try {
             boolean saved = rejectedRequestDAO.saveRejectedRequest(
@@ -104,15 +149,23 @@ public class TransactionService {
             );
 
             if (!saved) {
-                System.err.println("Rejection record could not be saved.");
+                logger.error("Rejection record could not be saved.");
             }
 
         } catch (SQLException e) {
-            System.err.println("Rejection recording failed: "
-                    + e.getErrorCode());
+            logger.error("Rejection recording failed: SQLState={} errorCode={}",
+                    e.getSQLState(), e.getErrorCode());
         }
 
-        System.out.println("Request rejected: " + reason);
+        logTransaction(
+                transactionId,
+                sourceAccountId,
+                destinationAccountId,
+                transactionType,
+                "REJECTED",
+                errorCategory,
+                startTime
+        );
 
         return false;
     }
@@ -165,7 +218,15 @@ public class TransactionService {
             throw new CommitOutcomeUnknownException(e);
         }
 
-        System.out.println("Transaction " + status + ": " + reason);
+        logTransaction(
+                transactionId,
+                sourceAccountId,
+                destinationAccountId,
+                transactionType,
+                status,
+                errorCategory,
+                startTime
+        );
 
         return false;
     }
@@ -192,17 +253,31 @@ public class TransactionService {
                 if (existingTransaction != null) {
                     connection.rollback();
 
-                    System.out.println("Existing transaction status: "
-                            + existingTransaction.getStatus());
+                    boolean sameRequest =
+                            transactionType.equals(existingTransaction.getTransactionType())
+                                    && Objects.equals(sourceAccountId,
+                                    existingTransaction.getSourceAccountId())
+                                    && Objects.equals(destinationAccountId,
+                                    existingTransaction.getDestinationAccountId())
+                                    && existingTransaction.getAmount().compareTo(amount) == 0;
 
-                    return "SUCCESS".equals(existingTransaction.getStatus())
-                            && transactionType.equals(
-                            existingTransaction.getTransactionType())
-                            && Objects.equals(sourceAccountId,
-                            existingTransaction.getSourceAccountId())
-                            && Objects.equals(destinationAccountId,
-                            existingTransaction.getDestinationAccountId())
-                            && existingTransaction.getAmount().compareTo(amount) == 0;
+                    if (!sameRequest) {
+                        logTransaction(
+                                transactionId, sourceAccountId, destinationAccountId,
+                                transactionType, "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
+                        );
+                        return false;
+                    }
+
+                    logTransaction(
+                            transactionId, sourceAccountId, destinationAccountId,
+                            transactionType, "DUPLICATE",
+                            "EXISTING_" + existingTransaction.getStatus(),
+                            startTime
+                    );
+
+                    return "SUCCESS".equals(existingTransaction.getStatus());
                 }
 
                 return recordUnsuccessfulTransaction(
@@ -222,20 +297,28 @@ public class TransactionService {
                 connection.rollback();
 
                 if (e instanceof CommitOutcomeUnknownException) {
-                    System.err.println(
-                            "Commit outcome uncertain. Retry using the same transaction ID."
+                    logTransaction(
+                            transactionId, sourceAccountId, destinationAccountId,
+                            transactionType, "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
                     );
                     return false;
                 }
 
-                System.err.println("Failure recording unsuccessful: "
-                        + e.getErrorCode());
+                logTransaction(
+                        transactionId, sourceAccountId, destinationAccountId,
+                        transactionType, "UNKNOWN",
+                        "FAILURE_RECORDING_ERROR", startTime
+                );
                 return false;
             }
 
         } catch (SQLException e) {
-            System.err.println("Database unavailable or inaccessible: "
-                    + e.getErrorCode());
+            logTransaction(
+                    transactionId, sourceAccountId, destinationAccountId,
+                    transactionType, "UNKNOWN",
+                    "DATABASE_ERROR", startTime
+            );
 
             return false;
         }
@@ -255,7 +338,9 @@ public class TransactionService {
                     transactionId, null, accountId,
                     "DEPOSIT", amount,
                     "INVALID_TRANSACTION_ID",
-                    "Invalid transaction ID."
+                    "Invalid transaction ID.",
+                    startTime
+
             );
         }
 
@@ -265,7 +350,8 @@ public class TransactionService {
                     transactionId, null, accountId,
                     "DEPOSIT", amount,
                     "INVALID_AMOUNT",
-                    "Invalid deposit amount."
+                    "Invalid deposit amount.",
+                    startTime
             );
         }
 
@@ -294,12 +380,20 @@ public class TransactionService {
                     connection.rollback();
 
                     if (!sameRequest) {
-                        System.out.println("Transaction ID conflict.");
+                        logTransaction(
+                                transactionId, null, accountId,
+                                "DEPOSIT", "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
+                        );
                         return false;
                     }
 
-                    System.out.println("Transaction already processed. Status: "
-                            + existingTransaction.getStatus());
+                    logTransaction(
+                            transactionId, null, accountId,
+                            "DEPOSIT", "DUPLICATE",
+                            "EXISTING_" + existingTransaction.getStatus(),
+                            startTime
+                    );
 
                     return "SUCCESS".equals(existingTransaction.getStatus());
                 }
@@ -311,7 +405,8 @@ public class TransactionService {
                             transactionId, null, accountId,
                             "DEPOSIT", amount,
                             "ACCOUNT_NOT_FOUND",
-                            "Account not found."
+                            "Account not found.",
+                            startTime
                     );
                 }
 
@@ -374,14 +469,25 @@ public class TransactionService {
                 commitAttempted = true;
                 connection.commit();
 
-                System.out.println("Deposit successful!");
-                System.out.println("New balance: " + newBalance);
+                logTransaction(
+                        transactionId, null, accountId,
+                        "DEPOSIT", "SUCCESS", "NONE", startTime
+                );
 
                 return true;
 
             } catch (SQLIntegrityConstraintViolationException e) {
 
                 connection.rollback();
+
+                if (commitAttempted) {
+                    logTransaction(
+                            transactionId, null, accountId,
+                            "DEPOSIT", "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
+                    );
+                    return false;
+                }
 
                 if (e.getErrorCode() == 1062) {
 
@@ -390,13 +496,6 @@ public class TransactionService {
                                     connection, transactionId);
 
                     connection.rollback();
-
-                    if (commitAttempted) {
-                        System.err.println(
-                                "Commit outcome uncertain. Retry using the same transaction ID."
-                        );
-                        return false;
-                    }
 
                     if (existingTransaction != null) {
 
@@ -409,11 +508,21 @@ public class TransactionService {
                                         && existingTransaction.getAmount().compareTo(amount) == 0;
 
                         if (sameRequest) {
-                            System.out.println("Transaction already processed.");
+                            logTransaction(
+                                    transactionId, null, accountId,
+                                    "DEPOSIT", "DUPLICATE",
+                                    "EXISTING_" + existingTransaction.getStatus(),
+                                    startTime
+                            );
+
                             return "SUCCESS".equals(existingTransaction.getStatus());
                         }
 
-                        System.out.println("Transaction ID conflict.");
+                        logTransaction(
+                                transactionId, null, accountId,
+                                "DEPOSIT", "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
+                        );
                         return false;
                     }
                 }
@@ -430,8 +539,10 @@ public class TransactionService {
                 connection.rollback();
 
                 if (commitAttempted || e instanceof CommitOutcomeUnknownException) {
-                    System.err.println(
-                            "Commit outcome uncertain. Retry using the same transaction ID."
+                    logTransaction(
+                            transactionId, null, accountId,
+                            "DEPOSIT", "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
                     );
                     return false;
                 }
@@ -446,11 +557,16 @@ public class TransactionService {
             }
 
         } catch (SQLException e) {
-            System.err.println(
-                    "Database operation failed. Transaction ID: "
-                            + transactionId
-                            + ", SQLState: " + e.getSQLState()
-                            + ", Error code: " + e.getErrorCode()
+            logTransaction(
+                    transactionId, null, accountId,
+                    "DEPOSIT", "UNKNOWN",
+                    "DATABASE_ERROR", startTime
+            );
+
+            logTransaction(
+                    transactionId, null, accountId,
+                    "DEPOSIT", "UNKNOWN",
+                    "DATABASE_ERROR", startTime
             );
 
             return false;
@@ -471,7 +587,8 @@ public class TransactionService {
                     transactionId, accountId, null,
                     "WITHDRAWAL", amount,
                     "INVALID_TRANSACTION_ID",
-                    "Invalid transaction ID."
+                    "Invalid transaction ID.",
+                    startTime
             );
         }
 
@@ -481,7 +598,8 @@ public class TransactionService {
                     transactionId, accountId, null,
                     "WITHDRAWAL", amount,
                     "INVALID_AMOUNT",
-                    "Invalid withdrawal amount."
+                    "Invalid withdrawal amount.",
+                    startTime
             );
         }
 
@@ -510,12 +628,20 @@ public class TransactionService {
                     connection.rollback();
 
                     if (!sameRequest) {
-                        System.out.println("Transaction ID conflict.");
+                        logTransaction(
+                                transactionId, accountId, null,
+                                "WITHDRAWAL", "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
+                        );
                         return false;
                     }
 
-                    System.out.println("Transaction already processed. Status: "
-                            + existingTransaction.getStatus());
+                    logTransaction(
+                            transactionId, accountId, null,
+                            "WITHDRAWAL", "DUPLICATE",
+                            "EXISTING_" + existingTransaction.getStatus(),
+                            startTime
+                    );
 
                     return "SUCCESS".equals(existingTransaction.getStatus());
                 }
@@ -527,7 +653,8 @@ public class TransactionService {
                             transactionId, accountId, null,
                             "WITHDRAWAL", amount,
                             "ACCOUNT_NOT_FOUND",
-                            "Account not found."
+                            "Account not found.",
+                            startTime
                     );
                 }
 
@@ -590,8 +717,10 @@ public class TransactionService {
                 commitAttempted = true;
                 connection.commit();
 
-                System.out.println("Withdrawal successful!");
-                System.out.println("New balance: " + newBalance);
+                logTransaction(
+                        transactionId, accountId, null,
+                        "WITHDRAWAL", "SUCCESS", "NONE", startTime
+                );
 
                 return true;
 
@@ -600,8 +729,10 @@ public class TransactionService {
                 connection.rollback();
 
                 if (commitAttempted) {
-                    System.err.println(
-                            "Commit outcome uncertain. Retry using the same transaction ID."
+                    logTransaction(
+                            transactionId, accountId, null,
+                            "WITHDRAWAL", "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
                     );
                     return false;
                 }
@@ -625,29 +756,42 @@ public class TransactionService {
                                         && existingTransaction.getAmount().compareTo(amount) == 0;
 
                         if (sameRequest) {
-                            System.out.println("Transaction already processed.");
+                            logTransaction(
+                                    transactionId, accountId, null,
+                                    "WITHDRAWAL", "DUPLICATE",
+                                    "EXISTING_" + existingTransaction.getStatus(),
+                                    startTime
+                            );
+
                             return "SUCCESS".equals(existingTransaction.getStatus());
                         }
 
-                        return recordTechnicalFailure(
+                        logTransaction(
                                 transactionId, accountId, null,
-                                "WITHDRAWAL", amount,
-                                "CONSTRAINT_VIOLATION",
-                                "Withdrawal database constraint violation.",
-                                startTime
+                                "WITHDRAWAL", "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
                         );
+
+                        return false;
                     }
                 }
 
-                System.out.println("Withdrawal constraint violation: " + e.getMessage());
-                return false;
+                return recordTechnicalFailure(
+                        transactionId, accountId, null,
+                        "WITHDRAWAL", amount,
+                        "CONSTRAINT_VIOLATION",
+                        "Withdrawal database constraint violation.",
+                        startTime
+                );
 
             } catch (Exception e) {
                 connection.rollback();
 
                 if (commitAttempted || e instanceof CommitOutcomeUnknownException) {
-                    System.err.println(
-                            "Commit outcome uncertain. Retry using the same transaction ID."
+                    logTransaction(
+                            transactionId, accountId, null,
+                            "WITHDRAWAL", "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
                     );
                     return false;
                 }
@@ -662,11 +806,16 @@ public class TransactionService {
             }
 
         } catch (SQLException e) {
-            System.err.println(
-                    "Database operation failed. Transaction ID: "
-                            + transactionId
-                            + ", SQLState: " + e.getSQLState()
-                            + ", Error code: " + e.getErrorCode()
+            logTransaction(
+                    transactionId, accountId, null,
+                    "WITHDRAWAL", "UNKNOWN",
+                    "DATABASE_ERROR", startTime
+            );
+
+            logTransaction(
+                    transactionId, accountId, null,
+                    "WITHDRAWAL", "UNKNOWN",
+                    "DATABASE_ERROR", startTime
             );
 
             return false;
@@ -688,7 +837,8 @@ public class TransactionService {
                     destinationAccountId,
                     "TRANSFER", amount,
                     "INVALID_TRANSACTION_ID",
-                    "Invalid transaction ID."
+                    "Invalid transaction ID.",
+                    startTime
             );
         }
 
@@ -699,7 +849,8 @@ public class TransactionService {
                     destinationAccountId,
                     "TRANSFER", amount,
                     "INVALID_AMOUNT",
-                    "Invalid transfer amount."
+                    "Invalid transfer amount.",
+                    startTime
             );
         }
 
@@ -710,7 +861,8 @@ public class TransactionService {
                     destinationAccountId,
                     "TRANSFER", amount,
                     "SAME_ACCOUNT_TRANSFER",
-                    "Cannot transfer to the same account."
+                    "Cannot transfer to the same account.",
+                    startTime
             );
         }
 
@@ -759,16 +911,24 @@ public class TransactionService {
                     connection.rollback();
 
                     if (!sameRequest) {
-                        System.out.println("Transaction ID conflict.");
+                        logTransaction(
+                                transactionId, sourceAccountId, destinationAccountId,
+                                "TRANSFER", "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
+                        );
                         return false;
                     }
 
-                    System.out.println("Transaction already processed. Status: "
-                            + existingTransaction.getStatus());
+                    logTransaction(
+                            transactionId, sourceAccountId, destinationAccountId,
+                            "TRANSFER", "DUPLICATE",
+                            "EXISTING_" + existingTransaction.getStatus(),
+                            startTime
+                    );
 
                     return "SUCCESS".equals(existingTransaction.getStatus());
-                }
 
+                }
                 if (sourceAccount == null || destinationAccount == null) {
                     connection.rollback();
 
@@ -777,7 +937,8 @@ public class TransactionService {
                             destinationAccountId,
                             "TRANSFER", amount,
                             "ACCOUNT_NOT_FOUND",
-                            "Source or destination account not found."
+                            "Source or destination account not found.",
+                            startTime
                     );
                 }
 
@@ -865,14 +1026,13 @@ public class TransactionService {
                         startTime
                 );
 
-                connection.commit();
-
                 commitAttempted = true;
                 connection.commit();
 
-                System.out.println("Transfer successful!");
-                System.out.println("Source account balance: " + newSourceBalance);
-                System.out.println("Destination account balance: " + newDestinationBalance);
+                logTransaction(
+                        transactionId, sourceAccountId, destinationAccountId,
+                        "TRANSFER", "SUCCESS", "NONE", startTime
+                );
 
                 return true;
 
@@ -881,8 +1041,10 @@ public class TransactionService {
                 connection.rollback();
 
                 if (commitAttempted) {
-                    System.err.println(
-                            "Commit outcome uncertain. Retry using the same transaction ID."
+                    logTransaction(
+                            transactionId, sourceAccountId, destinationAccountId,
+                            "TRANSFER", "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
                     );
                     return false;
                 }
@@ -908,30 +1070,43 @@ public class TransactionService {
                                         && existingTransaction.getAmount().compareTo(amount) == 0;
 
                         if (sameRequest) {
-                            System.out.println("Transaction already processed.");
+                            logTransaction(
+                                    transactionId, sourceAccountId, destinationAccountId,
+                                    "TRANSFER", "DUPLICATE",
+                                    "EXISTING_" + existingTransaction.getStatus(),
+                                    startTime
+                            );
+
                             return "SUCCESS".equals(existingTransaction.getStatus());
                         }
 
-                        return recordTechnicalFailure(
-                                transactionId, sourceAccountId,
-                                destinationAccountId,
-                                "TRANSFER", amount,
-                                "CONSTRAINT_VIOLATION",
-                                "Transfer database constraint violation.",
-                                startTime
+                        logTransaction(
+                                transactionId, sourceAccountId, destinationAccountId,
+                                "TRANSFER", "REJECTED",
+                                "TRANSACTION_ID_CONFLICT", startTime
                         );
+
+                        return false;
                     }
                 }
 
-                System.out.println("Transfer constraint violation: " + e.getMessage());
-                return false;
+                return recordTechnicalFailure(
+                        transactionId, sourceAccountId,
+                        destinationAccountId,
+                        "TRANSFER", amount,
+                        "CONSTRAINT_VIOLATION",
+                        "Transfer database constraint violation.",
+                        startTime
+                );
 
             } catch (Exception e) {
                 connection.rollback();
 
                 if (commitAttempted || e instanceof CommitOutcomeUnknownException) {
-                    System.err.println(
-                            "Commit outcome uncertain. Retry using the same transaction ID."
+                    logTransaction(
+                            transactionId, sourceAccountId, destinationAccountId,
+                            "TRANSFER", "UNKNOWN",
+                            "COMMIT_OUTCOME_UNKNOWN", startTime
                     );
                     return false;
                 }
@@ -947,11 +1122,16 @@ public class TransactionService {
             }
 
         } catch (SQLException e) {
-            System.err.println(
-                    "Database operation failed. Transaction ID: "
-                            + transactionId
-                            + ", SQLState: " + e.getSQLState()
-                            + ", Error code: " + e.getErrorCode()
+            logTransaction(
+                    transactionId, sourceAccountId, destinationAccountId,
+                    "TRANSFER", "UNKNOWN",
+                    "DATABASE_ERROR", startTime
+            );
+
+            logTransaction(
+                    transactionId, sourceAccountId, destinationAccountId,
+                    "TRANSFER", "UNKNOWN",
+                    "DATABASE_ERROR", startTime
             );
 
             return false;
