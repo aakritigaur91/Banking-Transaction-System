@@ -1,154 +1,166 @@
+-- Multi-Threaded Banking Transaction Processing System
+-- Database: MySQL 8.0
+-- Creates the database schema without deleting existing data.
 
--- ==========================================
--- BANKING TRANSACTION PROCESSING SYSTEM
--- Database Setup Script
--- ==========================================
+CREATE DATABASE IF NOT EXISTS banking_system
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_0900_ai_ci;
 
-CREATE DATABASE IF NOT EXISTS banking_system;
 USE banking_system;
 
+-- ========================================
+-- 1. CUSTOMER
+-- ========================================
 
--- 1. CUSTOMER TABLE
-CREATE TABLE CUSTOMER (
-                          customer_id INT PRIMARY KEY AUTO_INCREMENT,
-                          name VARCHAR(100) NOT NULL,
-                          email VARCHAR(100) UNIQUE NOT NULL,
-                          phone VARCHAR(15) NOT NULL
-);
+CREATE TABLE IF NOT EXISTS customer (
+                                        customer_id INT NOT NULL AUTO_INCREMENT,
+                                        name VARCHAR(100) NOT NULL,
+    email VARCHAR(100) NOT NULL,
+    phone VARCHAR(15) NOT NULL,
 
+    PRIMARY KEY (customer_id),
+    UNIQUE KEY email (email)
+    ) ENGINE=InnoDB;
 
--- 2. ACCOUNT TABLE
-CREATE TABLE ACCOUNT (
-                         account_id BIGINT PRIMARY KEY AUTO_INCREMENT,
-                         customer_id INT NOT NULL,
-                         balance DECIMAL(15,2) NOT NULL DEFAULT 0.00,
-                         status ENUM('ACTIVE', 'INACTIVE', 'BLOCKED')
-        NOT NULL DEFAULT 'ACTIVE',
+-- ========================================
+-- 2. ACCOUNT
+-- ========================================
 
-                         CONSTRAINT fk_account_customer
-                             FOREIGN KEY (customer_id)
-                                 REFERENCES CUSTOMER(customer_id),
+CREATE TABLE IF NOT EXISTS account (
+                                       account_id BIGINT NOT NULL AUTO_INCREMENT,
+                                       customer_id INT NOT NULL,
+                                       balance DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+    status ENUM('ACTIVE', 'INACTIVE', 'BLOCKED')
+    NOT NULL DEFAULT 'ACTIVE',
 
-                         CONSTRAINT chk_account_balance
-                             CHECK (balance >= 0)
-);
+    PRIMARY KEY (account_id),
+    KEY fk_account_customer (customer_id),
 
+    CONSTRAINT fk_account_customer
+    FOREIGN KEY (customer_id)
+    REFERENCES customer(customer_id),
 
--- 3. TRANSACTION TABLE
-CREATE TABLE `TRANSACTION` (
-                               transaction_id CHAR(36) PRIMARY KEY,
-                               source_account_id BIGINT NULL,
-                               destination_account_id BIGINT NULL,
-                               transaction_type ENUM('DEPOSIT', 'WITHDRAWAL', 'TRANSFER')
-        NOT NULL,
-                               amount DECIMAL(15,2) NOT NULL,
-                               status ENUM('PENDING', 'SUCCESS', 'FAILED', 'REJECTED')
-        NOT NULL DEFAULT 'PENDING',
-                               created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT chk_account_balance
+    CHECK (balance >= 0)
+    ) ENGINE=InnoDB;
 
-                               CONSTRAINT fk_transaction_source
-                                   FOREIGN KEY (source_account_id)
-                                       REFERENCES ACCOUNT(account_id),
+-- ========================================
+-- 3. TRANSACTION
+-- ========================================
 
-                               CONSTRAINT fk_transaction_destination
-                                   FOREIGN KEY (destination_account_id)
-                                       REFERENCES ACCOUNT(account_id),
+CREATE TABLE IF NOT EXISTS `transaction` (
+                                             transaction_id CHAR(36) NOT NULL,
+    source_account_id BIGINT DEFAULT NULL,
+    destination_account_id BIGINT DEFAULT NULL,
 
-                               CONSTRAINT chk_transaction_amount
-                                   CHECK (amount > 0),
+    transaction_type
+    ENUM('DEPOSIT', 'WITHDRAWAL', 'TRANSFER')
+    NOT NULL,
 
-                               CONSTRAINT chk_transaction_accounts
-                                   CHECK (
-                                       (transaction_type = 'DEPOSIT'
-                                           AND source_account_id IS NULL
-                                           AND destination_account_id IS NOT NULL)
-                                           OR
-                                       (transaction_type = 'WITHDRAWAL'
-                                           AND source_account_id IS NOT NULL
-                                           AND destination_account_id IS NULL)
-                                           OR
-                                       (transaction_type = 'TRANSFER'
-                                           AND source_account_id IS NOT NULL
-                                           AND destination_account_id IS NOT NULL
-                                           AND source_account_id <> destination_account_id)
-                                       )
-);
+    amount DECIMAL(15,2) NOT NULL,
 
+    status ENUM('PENDING', 'SUCCESS', 'FAILED', 'REJECTED')
+    NOT NULL DEFAULT 'PENDING',
 
--- 4. TRANSACTION INDEXES
-CREATE INDEX idx_transaction_source
-    ON `TRANSACTION`(source_account_id);
+    created_at TIMESTAMP(6)
+    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-CREATE INDEX idx_transaction_destination
-    ON `TRANSACTION`(destination_account_id);
+    PRIMARY KEY (transaction_id),
 
+    KEY idx_transaction_source (source_account_id),
+    KEY idx_transaction_destination (destination_account_id),
 
--- 5. TRANSACTION_AUDIT TABLE
-CREATE TABLE TRANSACTION_AUDIT (
-                                   audit_id BIGINT PRIMARY KEY AUTO_INCREMENT,
-                                   transaction_id CHAR(36) NOT NULL,
-                                   event VARCHAR(50) NOT NULL,
-                                   timestamp TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-                                   thread_name VARCHAR(100),
-                                   duration BIGINT,
+    CONSTRAINT fk_transaction_source
+    FOREIGN KEY (source_account_id)
+    REFERENCES account(account_id),
 
-                                   CONSTRAINT fk_audit_transaction
-                                       FOREIGN KEY (transaction_id)
-                                           REFERENCES `TRANSACTION`(transaction_id)
-);
+    CONSTRAINT fk_transaction_destination
+    FOREIGN KEY (destination_account_id)
+    REFERENCES account(account_id),
 
+    CONSTRAINT chk_transaction_amount
+    CHECK (amount > 0),
 
--- 6. FAILED_TRANSACTION TABLE
-CREATE TABLE FAILED_TRANSACTION (
-                                    failure_id BIGINT PRIMARY KEY AUTO_INCREMENT,
-                                    transaction_id CHAR(36) NOT NULL UNIQUE,
-                                    error_category VARCHAR(50) NOT NULL,
-                                    reason VARCHAR(255) NOT NULL,
+    CONSTRAINT chk_transaction_accounts CHECK (
+(
+                                                  transaction_type = 'DEPOSIT'
+                                                  AND source_account_id IS NULL
+                                                  AND destination_account_id IS NOT NULL
+)
+    OR
+(
+    transaction_type = 'WITHDRAWAL'
+    AND source_account_id IS NOT NULL
+    AND destination_account_id IS NULL
+)
+    OR
+(
+    transaction_type = 'TRANSFER'
+    AND source_account_id IS NOT NULL
+    AND destination_account_id IS NOT NULL
+    AND source_account_id <> destination_account_id
+)
+    )
+    ) ENGINE=InnoDB;
 
-                                    CONSTRAINT fk_failed_transaction
-                                        FOREIGN KEY (transaction_id)
-                                            REFERENCES `TRANSACTION`(transaction_id)
-);
+-- ========================================
+-- 4. TRANSACTION AUDIT
+-- ========================================
 
+CREATE TABLE IF NOT EXISTS transaction_audit (
+                                                 audit_id BIGINT NOT NULL AUTO_INCREMENT,
+                                                 transaction_id CHAR(36) NOT NULL,
+    event VARCHAR(50) NOT NULL,
 
--- ==========================================
--- SAMPLE DATA
--- ==========================================
+    `timestamp` TIMESTAMP(6)
+    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
--- 7. INSERT CUSTOMERS
-INSERT INTO CUSTOMER (name, email, phone)
-VALUES
-    ('Aarav Sharma', 'aarav@gmail.com', '9876543210'),
-    ('Priya Verma', 'priya@gmail.com', '9876543211'),
-    ('Rahul Singh', 'rahul@gmail.com', '9876543212'),
-    ('Ananya Gupta', 'ananya@gmail.com', '9876543213'),
-    ('Rohan Mehta', 'rohan@gmail.com', '9876543214');
+    thread_name VARCHAR(100) DEFAULT NULL,
+    duration BIGINT DEFAULT NULL,
 
+    PRIMARY KEY (audit_id),
+    KEY fk_audit_transaction (transaction_id),
 
--- 8. INSERT FIRST ACCOUNT FOR EACH CUSTOMER
-INSERT INTO ACCOUNT (customer_id, balance, status)
-SELECT
-    customer_id,
-    CASE email
-        WHEN 'aarav@gmail.com' THEN 15000.00
-        WHEN 'priya@gmail.com' THEN 25000.00
-        WHEN 'rahul@gmail.com' THEN 10000.00
-        WHEN 'ananya@gmail.com' THEN 30000.00
-        WHEN 'rohan@gmail.com' THEN 5000.00
-        END,
-    'ACTIVE'
-FROM CUSTOMER
-WHERE email IN (
-                'aarav@gmail.com',
-                'priya@gmail.com',
-                'rahul@gmail.com',
-                'ananya@gmail.com',
-                'rohan@gmail.com'
-    );
+    CONSTRAINT fk_audit_transaction
+    FOREIGN KEY (transaction_id)
+    REFERENCES `transaction`(transaction_id)
+    ) ENGINE=InnoDB;
 
+-- ========================================
+-- 5. FAILED TRANSACTION
+-- ========================================
 
--- 9. INSERT A SECOND ACCOUNT FOR AARAV
-INSERT INTO ACCOUNT (customer_id, balance, status)
-SELECT customer_id, 5000.00, 'ACTIVE'
-FROM CUSTOMER
-WHERE email = 'aarav@gmail.com';
+CREATE TABLE IF NOT EXISTS failed_transaction (
+                                                  failure_id BIGINT NOT NULL AUTO_INCREMENT,
+                                                  transaction_id CHAR(36) NOT NULL,
+    error_category VARCHAR(50) NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+
+    PRIMARY KEY (failure_id),
+    UNIQUE KEY transaction_id (transaction_id),
+
+    CONSTRAINT fk_failed_transaction
+    FOREIGN KEY (transaction_id)
+    REFERENCES `transaction`(transaction_id)
+    ) ENGINE=InnoDB;
+
+-- ========================================
+-- 6. REJECTED REQUEST
+-- ========================================
+
+CREATE TABLE IF NOT EXISTS rejected_request (
+                                                request_id BIGINT NOT NULL AUTO_INCREMENT,
+                                                transaction_id TEXT,
+                                                source_account_id BIGINT DEFAULT NULL,
+                                                destination_account_id BIGINT DEFAULT NULL,
+                                                transaction_type VARCHAR(20) NOT NULL,
+    requested_amount TEXT,
+    error_category VARCHAR(50) NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    thread_name VARCHAR(100) NOT NULL,
+
+    created_at TIMESTAMP(6)
+    NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (request_id)
+    ) ENGINE=InnoDB;

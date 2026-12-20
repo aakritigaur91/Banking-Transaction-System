@@ -1,0 +1,5 @@
+workers,total,successful,unsuccessful,execution_errors,duration_seconds,throughput,success_rate,balance_verified,records_verified
+1,50000,50000,0,0,1402.766,35.64,100.00,true,true
+5,50000,50000,0,0,495.070,101.00,100.00,true,true
+10,50000,50000,0,0,543.752,91.95,100.00,true,true
+20,50000,50000,0,0,495.872,100.83,100.00,true,true
