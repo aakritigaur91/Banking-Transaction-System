@@ -397,7 +397,7 @@ Generated logs are excluded from version control.
 - Benchmark results are specific to the measured workload.
 - Simulation status is maintained in application memory.
 - The dashboard displays historical benchmark measurements.
-- - Dependency resolution and functional testing have been
+- Dependency resolution and functional testing have been
     verified. Known dependency security updates and a
     comprehensive vulnerability audit remain outstanding.
 
