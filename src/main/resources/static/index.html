@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Banking Transaction System</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+
+<aside class="sidebar">
+    <div class="brand">
+        <div class="brand-icon">B</div>
+        <h2>Banking<span>System</span></h2>
+    </div>
+
+    <p class="nav-label">WORKSPACE</p>
+
+    <nav>
+        <a href="#overview">Overview</a>
+        <a href="#accounts">Accounts</a>
+        <a href="#new-transaction">New Transaction</a>
+        <a href="#history">Transaction History</a>
+        <a href="#simulator">Simulator</a>
+        <a href="#performance">Performance</a>
+    </nav>
+
+    <div class="sidebar-footer">
+        Banking Transaction System
+        <small>Java · Spring Boot · MySQL</small>
+    </div>
+</aside>
+
+<main class="main-content">
+
+    <header class="topbar">
+        <div>
+            <h1>Banking Dashboard</h1>
+            <p>Multi-Threaded Transaction Processing System</p>
+        </div>
+
+        <div class="header-actions">
+            <span id="server-status" class="status-badge">
+                Connecting...
+            </span>
+            <button id="refresh-btn" class="secondary-btn">
+                Refresh Data
+            </button>
+        </div>
+    </header>
+
+    <section id="overview">
+        <h2 class="section-title">Overview</h2>
+
+        <div class="stats-grid">
+
+            <div class="stat-card">
+                <p>Total Customers</p>
+                <h2 id="total-customers">—</h2>
+            </div>
+
+            <div class="stat-card">
+                <p>Total Accounts</p>
+                <h2 id="total-accounts">—</h2>
+            </div>
+
+            <div class="stat-card">
+                <p>Total Transactions</p>
+                <h2 id="total-transactions">—</h2>
+            </div>
+
+            <div class="stat-card">
+                <p>Total Account Balance</p>
+                <h2 id="total-balance">—</h2>
+            </div>
+
+            <div class="stat-card success-card">
+                <p>Successful Transactions</p>
+                <h2 id="successful-transactions">—</h2>
+            </div>
+
+            <div class="stat-card danger-card">
+                <p>Failed Transactions</p>
+                <h2 id="failed-transactions">—</h2>
+            </div>
+
+            <div class="stat-card warning-card">
+                <p>Rejected Transactions</p>
+                <h2 id="rejected-transactions">—</h2>
+            </div>
+
+            <div class="stat-card warning-card">
+                <p>Rejected Requests</p>
+                <h2 id="rejected-requests">—</h2>
+            </div>
+
+        </div>
+    </section>
+
+    <section id="accounts" class="panel">
+        <div class="panel-header">
+            <h2>Bank Accounts</h2>
+            <p>Customer accounts and available balances</p>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>Account ID</th>
+                    <th>Customer ID</th>
+                    <th>Customer Name</th>
+                    <th>Balance</th>
+                    <th>Status</th>
+                </tr>
+                </thead>
+                <tbody id="accounts-body">
+                <tr>
+                    <td colspan="5">Loading accounts...</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="new-transaction" class="panel">
+        <div class="panel-header">
+            <h2>New Transaction</h2>
+            <p>Process deposits, withdrawals and fund transfers</p>
+        </div>
+
+        <form id="transaction-form">
+
+            <div class="form-grid">
+
+                <div class="form-group">
+                    <label for="transaction-type">
+                        Transaction Type
+                    </label>
+                    <select id="transaction-type" required>
+                        <option value="DEPOSIT">Deposit</option>
+                        <option value="WITHDRAWAL">Withdrawal</option>
+                        <option value="TRANSFER">Transfer</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="source-group" hidden>
+                    <label for="source-account">
+                        Source Account
+                    </label>
+                    <select id="source-account">
+                        <option value="">Select account</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="destination-group">
+                    <label for="destination-account">
+                        Destination Account
+                    </label>
+                    <select id="destination-account" required>
+                        <option value="">Select account</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="amount">Amount (₹)</label>
+                    <input id="amount"
+                           type="number"
+                           min="0.01"
+                           max="9999999999999.99"
+                           step="0.01"
+                           placeholder="Enter amount"
+                           required>
+                </div>
+
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" id="submit-transaction">
+                    Process Transaction
+                </button>
+                <button type="button"
+                        id="reset-transaction"
+                        class="secondary-btn">
+                    New Request
+                </button>
+            </div>
+
+            <p id="transaction-message"
+               class="message"
+               role="status"
+               hidden></p>
+
+        </form>
+    </section>
+
+    <section id="history" class="panel">
+        <div class="panel-header">
+            <h2>Transaction History</h2>
+            <p>Latest 50 recorded transactions</p>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>Transaction ID</th>
+                    <th>Type</th>
+                    <th>Source</th>
+                    <th>Destination</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Timestamp</th>
+                </tr>
+                </thead>
+                <tbody id="transactions-body">
+                <tr>
+                    <td colspan="7">Loading transactions...</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="simulator" class="panel">
+        <div class="panel-header">
+            <h2>Multithreaded Simulator</h2>
+            <p>Execute concurrent transactions and measure performance</p>
+        </div>
+
+        <form id="simulation-form">
+
+            <div class="form-grid">
+
+                <div class="form-group">
+                    <label for="workers">Worker Threads</label>
+                    <select id="workers">
+                        <option value="1">1 Thread</option>
+                        <option value="5" selected>5 Threads</option>
+                        <option value="10">10 Threads</option>
+                        <option value="20">20 Threads</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="simulation-count">
+                        Number of Transactions
+                    </label>
+                    <input id="simulation-count"
+                           type="number"
+                           min="1"
+                           max="50000"
+                           step="1"
+                           value="100"
+                           required>
+                </div>
+
+            </div>
+
+            <p class="notice">
+                Simulation processes transactions against demo
+                accounts 1 and 2 and modifies their balances.
+            </p>
+
+            <button type="submit" id="start-simulation">
+                Start Simulation
+            </button>
+
+        </form>
+
+        <p id="simulation-message"
+           class="message"
+           role="status"
+           hidden></p>
+
+        <div id="simulation-results" hidden>
+
+            <h3 class="results-heading">Simulation Results</h3>
+
+            <div class="stats-grid">
+
+                <div class="stat-card">
+                    <p>Worker Threads</p>
+                    <h2 id="sim-workers">—</h2>
+                </div>
+
+                <div class="stat-card">
+                    <p>Transactions Processed</p>
+                    <h2 id="sim-total">—</h2>
+                </div>
+
+                <div class="stat-card success-card">
+                    <p>Successful</p>
+                    <h2 id="sim-successful">—</h2>
+                </div>
+
+                <div class="stat-card warning-card">
+                    <p>Unsuccessful</p>
+                    <h2 id="sim-unsuccessful">—</h2>
+                </div>
+
+                <div class="stat-card danger-card">
+                    <p>Execution Errors</p>
+                    <h2 id="sim-errors">—</h2>
+                </div>
+
+                <div class="stat-card">
+                    <p>Execution Time</p>
+                    <h2 id="sim-duration">—</h2>
+                </div>
+
+                <div class="stat-card">
+                    <p>Throughput (tx/s)</p>
+                    <h2 id="sim-throughput">—</h2>
+                </div>
+
+                <div class="stat-card success-card">
+                    <p>Success Rate</p>
+                    <h2 id="sim-success-rate">—</h2>
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <section id="performance" class="panel">
+        <div class="panel-header">
+            <h2>Performance Benchmark</h2>
+            <p>
+                Recorded benchmark: 50,000 transactions per run
+            </p>
+        </div>
+
+        <div id="benchmark-chart" class="benchmark-chart">
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                <tr>
+                    <th>Workers</th>
+                    <th>Transactions</th>
+                    <th>Duration (s)</th>
+                    <th>Throughput (tx/s)</th>
+                    <th>Success Rate</th>
+                </tr>
+                </thead>
+                <tbody id="benchmark-body"></tbody>
+            </table>
+        </div>
+
+        <p class="notice">
+            Benchmark results were recorded using an isolated
+            database. Each configuration was tested once.
+            Results are workload-specific.
+        </p>
+    </section>
+
+    <footer>
+        Multi-Threaded Banking Transaction Processing System
+        <br>
+        Java 21 · Spring Boot · JDBC · MySQL
+    </footer>
+
+</main>
+
+</body>
+</html>
